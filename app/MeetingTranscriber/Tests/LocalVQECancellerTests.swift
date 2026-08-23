@@ -7,16 +7,6 @@
 import XCTest
 
 final class LocalVQECancellerTests: XCTestCase {
-    /// Path to a LocalVQE AEC .gguf model. Model-dependent tests skip cleanly
-    /// when the opt-in env var is unset or dangling.
-    private func requireModel() throws -> String {
-        guard let path = ProcessInfo.processInfo.environment["MEETINGTRANSCRIBER_LOCALVQE_MODEL"],
-              FileManager.default.fileExists(atPath: path) else {
-            throw XCTSkip("Set MEETINGTRANSCRIBER_LOCALVQE_MODEL to a LocalVQE .gguf to run")
-        }
-        return path
-    }
-
     // MARK: - Always-on (no model required)
 
     func testEmptyInputReturnsEmptyWithoutLoadingTheModel() async throws {
@@ -44,7 +34,7 @@ final class LocalVQECancellerTests: XCTestCase {
     // MARK: - Model-gated (skip when no .gguf is available)
 
     func testOutputMatchesInputLengthIncludingPartialTrailingHop() async throws {
-        let model = try requireModel()
+        let model = try requireLocalVQEModel()
         let farEnd = EchoTestAudio.speechLike(seconds: 2, seed: 7)
         // Deliberately not a multiple of the 256-sample hop.
         let mic = Array(farEnd.prefix(farEnd.count - 100))
@@ -55,7 +45,7 @@ final class LocalVQECancellerTests: XCTestCase {
     }
 
     func testPureEchoIsAttenuated() async throws {
-        let model = try requireModel()
+        let model = try requireLocalVQEModel()
         let farEnd = EchoTestAudio.speechLike(seconds: 4, seed: 11)
         // Mic hears only the loudspeaker at reduced level — the canonical
         // far-end-only case every AEC must attenuate.
@@ -72,7 +62,7 @@ final class LocalVQECancellerTests: XCTestCase {
     }
 
     func testCancellationStopsTheFrameLoop() async throws {
-        let model = try requireModel()
+        let model = try requireLocalVQEModel()
         let farEnd = EchoTestAudio.speechLike(seconds: 60, seed: 3)
         let mic = EchoTestAudio.bleed(farEnd, delayMs: 0, gain: 0.5)
         let task = Task {
@@ -89,7 +79,7 @@ final class LocalVQECancellerTests: XCTestCase {
     }
 
     func testShortReferenceIsZeroPaddedNotCrashing() async throws {
-        let model = try requireModel()
+        let model = try requireLocalVQEModel()
         let mic = EchoTestAudio.speechLike(seconds: 1, seed: 5)
         let reference = Array(mic.prefix(1000))
         let out = try await LocalVQECanceller(modelPath: model)
