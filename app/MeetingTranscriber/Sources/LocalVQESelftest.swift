@@ -111,6 +111,12 @@
                     format: "localvqe-selftest: echo-only %.1f dBFS -> %.1f dBFS (%.1f dB reduction)",
                     beforeDb, afterDb, reductionDb,
                 ))
+                // Floor far below the ~57 dB a healthy model measures on this
+                // tone: a pass proves the plumbing, not model quality.
+                guard reductionDb > 6 else {
+                    print("localvqe-selftest: FAIL — echo-only input barely attenuated")
+                    return 1
+                }
                 print("LOCALVQE_SELFTEST_OK model")
                 return 0
 
