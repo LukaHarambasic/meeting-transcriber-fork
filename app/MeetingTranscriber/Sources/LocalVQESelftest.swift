@@ -64,7 +64,10 @@
         /// seam the app will use — and checks shape, finiteness, and that the
         /// echo actually drops. All audio is generated; nothing is recorded.
         private static func runModelProbe(modelPath: String) -> Int32 {
-            let sampleRate = 16000
+            let sampleRate = AudioConstants.targetSampleRate
+            // Deliberately not EchoTestAudio (a test-target helper tuned for the
+            // echo-bleed detector's envelope correlation): the probe is a
+            // Sources-side link check, and a plain tone keeps it self-contained.
             let farEnd: [Float] = (0 ..< 4 * sampleRate).map { sampleIndex in
                 let t = Double(sampleIndex) / Double(sampleRate)
                 let wobble = 0.6 + 0.4 * sin(2 * .pi * 1.3 * t)
@@ -101,12 +104,12 @@
                 }
                 // Skip the first second: the canceller converges from zero state.
                 let settled = sampleRate
-                let before = rms(mic[settled...])
-                let after = rms(output[settled...])
-                let reductionDb = 20 * log10(max(before, 1e-12) / max(after, 1e-12))
+                let beforeDb = AudioMixer.rmsDecibels(samples: Array(mic[settled...]))
+                let afterDb = AudioMixer.rmsDecibels(samples: Array(output[settled...]))
+                let reductionDb = beforeDb - afterDb
                 print(String(
-                    format: "localvqe-selftest: echo-only RMS %.4f -> %.4f (%.1f dB reduction)",
-                    before, after, reductionDb,
+                    format: "localvqe-selftest: echo-only %.1f dBFS -> %.1f dBFS (%.1f dB reduction)",
+                    beforeDb, afterDb, reductionDb,
                 ))
                 print("LOCALVQE_SELFTEST_OK model")
                 return 0
@@ -119,12 +122,6 @@
                 print("localvqe-selftest: FAIL — probe task delivered no result")
                 return 1
             }
-        }
-
-        private static func rms(_ signal: ArraySlice<Float>) -> Double {
-            guard !signal.isEmpty else { return 0 }
-            let acc = signal.reduce(0.0) { $0 + Double($1) * Double($1) }
-            return (acc / Double(signal.count)).squareRoot()
         }
     }
 #endif

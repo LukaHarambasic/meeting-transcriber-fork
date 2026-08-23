@@ -7,37 +7,14 @@
 import XCTest
 
 final class LocalVQECancellerTests: XCTestCase {
-    /// Path to a LocalVQE AEC .gguf model, or nil when the opt-in env var is
-    /// unset. Model-dependent tests skip cleanly without it.
-    private var optInModelPath: String? {
-        guard let path = ProcessInfo.processInfo.environment["MEETINGTRANSCRIBER_LOCALVQE_MODEL"],
-              FileManager.default.fileExists(atPath: path) else { return nil }
-        return path
-    }
-
+    /// Path to a LocalVQE AEC .gguf model. Model-dependent tests skip cleanly
+    /// when the opt-in env var is unset or dangling.
     private func requireModel() throws -> String {
-        guard let path = optInModelPath else {
+        guard let path = ProcessInfo.processInfo.environment["MEETINGTRANSCRIBER_LOCALVQE_MODEL"],
+              FileManager.default.fileExists(atPath: path) else {
             throw XCTSkip("Set MEETINGTRANSCRIBER_LOCALVQE_MODEL to a LocalVQE .gguf to run")
         }
         return path
-    }
-
-    /// Deterministic speech-band test tone: a 440 Hz sine with a slow
-    /// amplitude wobble so it is not spectrally trivial. Synthetic by design —
-    /// no recorded audio is used anywhere in these tests.
-    private func syntheticFarEnd(seconds: Double, sampleRate: Double = 16000) -> [Float] {
-        let count = Int(seconds * sampleRate)
-        return (0 ..< count).map { i in
-            let t = Double(i) / sampleRate
-            let wobble = 0.6 + 0.4 * sin(2 * .pi * 1.3 * t)
-            return Float(0.5 * wobble * sin(2 * .pi * 440 * t))
-        }
-    }
-
-    private func rms(_ signal: ArraySlice<Float>) -> Double {
-        guard !signal.isEmpty else { return 0 }
-        let acc = signal.reduce(0.0) { $0 + Double($1) * Double($1) }
-        return (acc / Double(signal.count)).squareRoot()
     }
 
     // MARK: - Always-on (no model required)
@@ -68,7 +45,7 @@ final class LocalVQECancellerTests: XCTestCase {
 
     func testOutputMatchesInputLengthIncludingPartialTrailingHop() async throws {
         let model = try requireModel()
-        let farEnd = syntheticFarEnd(seconds: 2)
+        let farEnd = EchoTestAudio.speechLike(seconds: 2, seed: 7)
         // Deliberately not a multiple of the 256-sample hop.
         let mic = Array(farEnd.prefix(farEnd.count - 100))
         let out = try await LocalVQECanceller(modelPath: model)
@@ -79,23 +56,25 @@ final class LocalVQECancellerTests: XCTestCase {
 
     func testPureEchoIsAttenuated() async throws {
         let model = try requireModel()
-        let farEnd = syntheticFarEnd(seconds: 4)
+        let farEnd = EchoTestAudio.speechLike(seconds: 4, seed: 11)
         // Mic hears only the loudspeaker at reduced level — the canonical
         // far-end-only case every AEC must attenuate.
-        let mic = farEnd.map { $0 * 0.5 }
+        let mic = EchoTestAudio.bleed(farEnd, delayMs: 0, gain: 0.5)
         let out = try await LocalVQECanceller(modelPath: model)
             .cancelEcho(mic: mic, reference: farEnd)
         // Ignore the first second: the canceller converges from zero state.
-        let settled = 16000
-        let before = rms(mic[settled...])
-        let after = rms(out[settled...])
-        XCTAssertLessThan(after, before * 0.5, "echo-only input should drop by >6 dB")
+        let settled = EchoTestAudio.rate
+        let beforeDb = AudioMixer.rmsDecibels(samples: Array(mic[settled...]))
+        let afterDb = AudioMixer.rmsDecibels(samples: Array(out[settled...]))
+        // Measured ~50 dB on this signal with the 200K AEC model; the 6 dB
+        // floor is a plumbing gate with wide headroom, not a quality bar.
+        XCTAssertGreaterThan(beforeDb - afterDb, 6, "echo-only input should drop by >6 dB")
     }
 
     func testCancellationStopsTheFrameLoop() async throws {
         let model = try requireModel()
-        let farEnd = syntheticFarEnd(seconds: 60)
-        let mic = farEnd.map { $0 * 0.5 }
+        let farEnd = EchoTestAudio.speechLike(seconds: 60, seed: 3)
+        let mic = EchoTestAudio.bleed(farEnd, delayMs: 0, gain: 0.5)
         let task = Task {
             try await LocalVQECanceller(modelPath: model)
                 .cancelEcho(mic: mic, reference: farEnd)
@@ -111,7 +90,7 @@ final class LocalVQECancellerTests: XCTestCase {
 
     func testShortReferenceIsZeroPaddedNotCrashing() async throws {
         let model = try requireModel()
-        let mic = syntheticFarEnd(seconds: 1)
+        let mic = EchoTestAudio.speechLike(seconds: 1, seed: 5)
         let reference = Array(mic.prefix(1000))
         let out = try await LocalVQECanceller(modelPath: model)
             .cancelEcho(mic: mic, reference: reference)

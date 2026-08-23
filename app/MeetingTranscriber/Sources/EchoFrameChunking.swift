@@ -7,7 +7,7 @@
 /// Slices `totalSamples` into consecutive `hopLength`-sized windows. The last
 /// window may be partial: it is fed to the frame API zero-padded, and only its
 /// `validSamples` of output are kept.
-struct EchoFrameChunking: Equatable {
+struct EchoFrameChunking {
     struct Hop: Equatable {
         /// Sample offset of this hop's window in the source signal.
         let start: Int
