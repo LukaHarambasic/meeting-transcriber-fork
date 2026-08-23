@@ -7,6 +7,8 @@ import SwiftUI
 
 @main
 enum AppLauncher {
+    // Invoked by the @main synthesis, which the analyzer cannot see.
+    // swiftlint:disable:next unused_declaration
     static func main() {
         // The selftest exists for the Homebrew build's bundle check and is
         // compiled out of the App Store variant entirely, like the debug RPC

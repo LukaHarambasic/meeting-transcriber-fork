@@ -24,5 +24,8 @@ enum EchoCancellationError: Error, Equatable {
 /// A `reference` shorter than `mic` is treated as silence past its end; a
 /// longer one is ignored past `mic.count`.
 protocol EchoCancelling: Sendable {
+    // Referenced only through the concrete type until the pipeline consumer
+    // lands in a follow-up; the analyzer cannot see that intent.
+    // swiftlint:disable:next unused_declaration
     func cancelEcho(mic: [Float], reference: [Float]) async throws -> [Float]
 }
