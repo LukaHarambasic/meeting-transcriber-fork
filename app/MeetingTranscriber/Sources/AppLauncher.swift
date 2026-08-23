@@ -8,9 +8,15 @@ import SwiftUI
 @main
 enum AppLauncher {
     static func main() {
-        if let mode = LocalVQESelftest.parse(arguments: CommandLine.arguments) {
-            exit(LocalVQESelftest.run(mode))
-        }
+        // The selftest exists for the Homebrew build's bundle check and is
+        // compiled out of the App Store variant entirely, like the debug RPC
+        // server. Where present it is reachable only via this explicit argv
+        // flag; it constructs no app state and exits before the GUI starts.
+        #if !APPSTORE
+            if let mode = LocalVQESelftest.parse(arguments: CommandLine.arguments) {
+                exit(LocalVQESelftest.run(mode))
+            }
+        #endif
         MeetingTranscriberApp.main()
     }
 }
