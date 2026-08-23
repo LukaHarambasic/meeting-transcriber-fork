@@ -30,6 +30,46 @@
             return .linkOnly
         }
 
+        /// The synthetic far-end probe tone: a 440 Hz carrier with a slow
+        /// amplitude wobble, capped at half scale so the half-level mic copy
+        /// stays well inside the C API's [-1, 1] contract. Deliberately not
+        /// EchoTestAudio (a test-target helper tuned for the echo-bleed
+        /// detector's envelope correlation): the probe is a Sources-side link
+        /// check and stays self-contained.
+        static func probeFarEnd(seconds: Int) -> [Float] {
+            let sampleRate = AudioConstants.targetSampleRate
+            return (0 ..< seconds * sampleRate).map { sampleIndex in
+                let t = Double(sampleIndex) / Double(sampleRate)
+                let wobble = 0.6 + 0.4 * sin(2 * .pi * 1.3 * t)
+                return Float(0.5 * wobble * sin(2 * .pi * 440 * t))
+            }
+        }
+
+        /// Pass/fail arithmetic for the model probe, pure so tests can pin
+        /// the threshold: a probe that reports OK while the echo does not
+        /// drop is worse than no probe.
+        struct Verdict {
+            /// Floor far below the ~57 dB a healthy model measures on the
+            /// probe tone: a pass proves the plumbing, not model quality.
+            static let minReductionDb: Float = 6
+
+            let beforeDbfs: Float
+            let afterDbfs: Float
+
+            init(mic: ArraySlice<Float>, output: ArraySlice<Float>) {
+                beforeDbfs = AudioMixer.rmsDecibels(samples: Array(mic))
+                afterDbfs = AudioMixer.rmsDecibels(samples: Array(output))
+            }
+
+            var reductionDb: Float {
+                beforeDbfs - afterDbfs
+            }
+
+            var passes: Bool {
+                reductionDb > Self.minReductionDb
+            }
+        }
+
         /// Runs the probe and returns the process exit code. Prints its verdict to
         /// stdout; the library reports registered backends on stderr.
         static func run(_ mode: Mode) -> Int32 {
@@ -65,14 +105,7 @@
         /// echo actually drops. All audio is generated; nothing is recorded.
         private static func runModelProbe(modelPath: String) -> Int32 {
             let sampleRate = AudioConstants.targetSampleRate
-            // Deliberately not EchoTestAudio (a test-target helper tuned for the
-            // echo-bleed detector's envelope correlation): the probe is a
-            // Sources-side link check, and a plain tone keeps it self-contained.
-            let farEnd: [Float] = (0 ..< 4 * sampleRate).map { sampleIndex in
-                let t = Double(sampleIndex) / Double(sampleRate)
-                let wobble = 0.6 + 0.4 * sin(2 * .pi * 1.3 * t)
-                return Float(0.5 * wobble * sin(2 * .pi * 440 * t))
-            }
+            let farEnd = probeFarEnd(seconds: 4)
             // Half-level echo, with a deliberate partial trailing hop.
             let mic = [Float](farEnd.map { $0 * 0.5 }.dropLast(100))
 
@@ -103,17 +136,12 @@
                     return 1
                 }
                 // Skip the first second: the canceller converges from zero state.
-                let settled = sampleRate
-                let beforeDb = AudioMixer.rmsDecibels(samples: Array(mic[settled...]))
-                let afterDb = AudioMixer.rmsDecibels(samples: Array(output[settled...]))
-                let reductionDb = beforeDb - afterDb
+                let verdict = Verdict(mic: mic[sampleRate...], output: output[sampleRate...])
                 print(String(
                     format: "localvqe-selftest: echo-only %.1f dBFS -> %.1f dBFS (%.1f dB reduction)",
-                    beforeDb, afterDb, reductionDb,
+                    verdict.beforeDbfs, verdict.afterDbfs, verdict.reductionDb,
                 ))
-                // Floor far below the ~57 dB a healthy model measures on this
-                // tone: a pass proves the plumbing, not model quality.
-                guard reductionDb > 6 else {
+                guard verdict.passes else {
                     print("localvqe-selftest: FAIL — echo-only input barely attenuated")
                     return 1
                 }
