@@ -60,35 +60,33 @@
             XCTAssertGreaterThan(AudioMixer.rmsDecibels(samples: tone), -40)
         }
 
-        // MARK: - Verdict
+        // MARK: - Reduction verdict
 
-        func testVerdictThresholdIsSixDecibels() {
-            XCTAssertEqual(LocalVQESelftest.Verdict.minReductionDb, 6)
-        }
+        // No test asserting `minReductionDb == 6`: that only fails when someone
+        // deliberately edits the constant, and the two boundary cases below pin
+        // the rule behaviourally, which is the assertion with meaning.
 
         func testVerdictFailsWhenTheEchoDoesNotDrop() {
             // The regression this type exists to prevent: an output identical
             // to the mic input must never pass the probe.
-            let mic = LocalVQESelftest.probeFarEnd(seconds: 1)
-            let verdict = LocalVQESelftest.Verdict(mic: mic[...], output: mic[...])
+            let verdict = EchoReductionVerdict(beforeDbfs: -20, afterDbfs: -20)
             XCTAssertEqual(verdict.reductionDb, 0, accuracy: 0.01)
             XCTAssertFalse(verdict.passes)
         }
 
         func testVerdictAroundTheThreshold() {
-            let mic = LocalVQESelftest.probeFarEnd(seconds: 1)
-            // 5 dB down: below the floor, must fail.
-            let fiveDb = mic.map { $0 * powf(10, -5 / 20) }
-            XCTAssertFalse(LocalVQESelftest.Verdict(mic: mic[...], output: fiveDb[...]).passes)
-            // 7 dB down: above the floor, must pass.
-            let sevenDb = mic.map { $0 * powf(10, -7 / 20) }
-            XCTAssertTrue(LocalVQESelftest.Verdict(mic: mic[...], output: sevenDb[...]).passes)
+            let floor = EchoReductionVerdict.minReductionDb
+            XCTAssertFalse(EchoReductionVerdict(beforeDbfs: -20, afterDbfs: -20 - floor + 1).passes)
+            XCTAssertTrue(EchoReductionVerdict(beforeDbfs: -20, afterDbfs: -20 - floor - 1).passes)
         }
 
-        func testVerdictPassesOnStrongReduction() {
+        // Measurement is tested separately from the decision, because only this
+        // one needs audio: it pins that `measure` reads the two levels off the
+        // slices it is given rather than off the whole track.
+        func testMeasureReadsTheLevelsOffTheGivenSlices() {
             let mic = LocalVQESelftest.probeFarEnd(seconds: 1)
-            let output = mic.map { $0 * 0.001 }
-            let verdict = LocalVQESelftest.Verdict(mic: mic[...], output: output[...])
+            let quiet = mic.map { $0 * 0.001 }
+            let verdict = EchoReductionVerdict.measure(mic: mic[...], output: quiet[...])
             XCTAssertEqual(verdict.reductionDb, 60, accuracy: 0.1)
             XCTAssertTrue(verdict.passes)
         }

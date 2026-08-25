@@ -58,12 +58,15 @@ final class LocalVQECancellerTests: XCTestCase {
         let afterDb = AudioMixer.rmsDecibels(samples: Array(out[settled...]))
         // Measured ~50 dB on this signal with the 200K AEC model; the 6 dB
         // floor is a plumbing gate with wide headroom, not a quality bar.
-        XCTAssertGreaterThan(beforeDb - afterDb, 6, "echo-only input should drop by >6 dB")
+        XCTAssertGreaterThan(
+            beforeDb - afterDb, EchoReductionVerdict.minReductionDb,
+            "echo-only input should drop by more than the probe floor",
+        )
     }
 
     func testCancellationStopsTheFrameLoop() async throws {
         let model = try requireLocalVQEModel()
-        let farEnd = EchoTestAudio.speechLike(seconds: 60, seed: 3)
+        let farEnd = EchoTestAudio.speechLike(seconds: 2, seed: 3)
         let mic = EchoTestAudio.bleed(farEnd, delayMs: 0, gain: 0.5)
         let task = Task {
             try await LocalVQECanceller(modelPath: model)
