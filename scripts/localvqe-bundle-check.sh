@@ -7,9 +7,9 @@
 # that check.
 #
 # Usage:
-#   ./scripts/localvqe-bundle-check.sh [--skip-build]
+#   ./scripts/localvqe-bundle-check.sh [--no-build]
 #
-#   --skip-build   Reuse an existing .build/release/MeetingTranscriber.app
+#   --no-build   Reuse an existing .build/release/MeetingTranscriber.app
 #                  instead of rebuilding.
 #
 # Environment:
@@ -29,7 +29,7 @@ APP_BINARY="$APP_BUNDLE/Contents/MacOS/MeetingTranscriber"
 SKIP_BUILD=false
 for arg in "$@"; do
     case "$arg" in
-        --skip-build) SKIP_BUILD=true ;;
+        --no-build) SKIP_BUILD=true ;;
         *)
             echo "unknown argument: $arg" >&2
             exit 2

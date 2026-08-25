@@ -19,6 +19,12 @@ let package = Package(
         // this repository. The artifact is genuinely static — the linked app
         // gains no new dynamic-library dependencies (otool -L shows system
         // libraries only).
+        // Hosted on a release of our own vendor repository because upstream
+        // publishes no macOS artifact at all. Checksum-pinned, so a swapped
+        // asset fails the build rather than shipping silently; the exposure
+        // that remains is availability, since the asset disappearing breaks
+        // `swift build` for everyone including CI. Mirror it before relying on
+        // this for a release.
         .binaryTarget(
             name: "CLocalVQE",
             url: "https://github.com/pasrom/localvqe-xcframework/releases/download/1.0.2/LocalVQE.xcframework.zip",
