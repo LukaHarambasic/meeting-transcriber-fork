@@ -35,13 +35,22 @@ struct EchoFrameChunking {
     /// `buffer`, zero-filling everything past the signal's end. Used for the
     /// trailing partial hop and for a reference track shorter than the mic
     /// track, where reading past the end must produce silence.
+    ///
+    /// Deliberately static and taking a bare `start`: the reference track is
+    /// read at the MIC chunking's offsets, so the signal and the chunking that
+    /// produced the offset are routinely different lengths. Taking a `Hop` would
+    /// suggest an invariant this call does not have.
+    ///
+    /// Copies in bulk rather than element by element: the scalar loop paid a
+    /// bounds check per sample on every hop, including the full ones that need
+    /// no padding at all.
     static func fillHop(from signal: [Float], start: Int, into buffer: inout [Float]) {
         let available = max(0, min(buffer.count, signal.count - start))
-        for offset in 0 ..< available {
-            buffer[offset] = signal[start + offset]
+        if available > 0 {
+            buffer.replaceSubrange(0 ..< available, with: signal[start ..< start + available])
         }
-        for offset in available ..< buffer.count {
-            buffer[offset] = 0
+        if available < buffer.count {
+            buffer.replaceSubrange(available ..< buffer.count, with: repeatElement(0, count: buffer.count - available))
         }
     }
 }
