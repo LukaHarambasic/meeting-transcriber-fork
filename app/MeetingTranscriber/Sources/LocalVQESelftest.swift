@@ -45,31 +45,6 @@
             }
         }
 
-        /// Pass/fail arithmetic for the model probe, pure so tests can pin
-        /// the threshold: a probe that reports OK while the echo does not
-        /// drop is worse than no probe.
-        struct Verdict {
-            /// Floor far below the ~57 dB a healthy model measures on the
-            /// probe tone: a pass proves the plumbing, not model quality.
-            static let minReductionDb: Float = 6
-
-            let beforeDbfs: Float
-            let afterDbfs: Float
-
-            init(mic: ArraySlice<Float>, output: ArraySlice<Float>) {
-                beforeDbfs = AudioMixer.rmsDecibels(samples: Array(mic))
-                afterDbfs = AudioMixer.rmsDecibels(samples: Array(output))
-            }
-
-            var reductionDb: Float {
-                beforeDbfs - afterDbfs
-            }
-
-            var passes: Bool {
-                reductionDb > Self.minReductionDb
-            }
-        }
-
         /// Runs the probe and returns the process exit code. Prints its verdict to
         /// stdout; the library reports registered backends on stderr.
         static func run(_ mode: Mode) -> Int32 {
@@ -87,7 +62,7 @@
                 print("localvqe-selftest: FAIL — nonexistent model path yielded a context")
                 return 1
             }
-            let message = String(cString: localvqe_last_error(0))
+            let message = LocalVQECanceller.lastError(ctx: 0)
             print("localvqe-selftest: bogus model load failed as expected (\(message))")
 
             switch mode {
@@ -107,12 +82,17 @@
             let sampleRate = AudioConstants.targetSampleRate
             let farEnd = probeFarEnd(seconds: 4)
             // Half-level echo, with a deliberate partial trailing hop.
-            let mic = [Float](farEnd.map { $0 * 0.5 }.dropLast(100))
+            let mic = farEnd.dropLast(100).map { $0 * 0.5 }
 
             // Bridge the async seam back to this pre-run-loop synchronous entry
             // point. The semaphore orders the box write before the read.
             final class ResultBox: @unchecked Sendable {
-                var result: Result<[Float], any Error>?
+                // Seeded, not optional: every path through the task body
+                // assigns before signalling, so an "absent result" case would be
+                // unreachable code with a permanent coverage hole behind it.
+                var result: Result<[Float], any Error> = .failure(
+                    EchoCancellationError.processingFailed(code: -1, message: "probe task delivered no result"),
+                )
             }
             let box = ResultBox()
             let semaphore = DispatchSemaphore(value: 0)
@@ -136,7 +116,7 @@
                     return 1
                 }
                 // Skip the first second: the canceller converges from zero state.
-                let verdict = Verdict(mic: mic[sampleRate...], output: output[sampleRate...])
+                let verdict = EchoReductionVerdict.measure(mic: mic[sampleRate...], output: output[sampleRate...])
                 print(String(
                     format: "localvqe-selftest: echo-only %.1f dBFS -> %.1f dBFS (%.1f dB reduction)",
                     verdict.beforeDbfs, verdict.afterDbfs, verdict.reductionDb,
@@ -150,10 +130,6 @@
 
             case let .failure(error):
                 print("localvqe-selftest: FAIL — \(error)")
-                return 1
-
-            case nil:
-                print("localvqe-selftest: FAIL — probe task delivered no result")
                 return 1
             }
         }

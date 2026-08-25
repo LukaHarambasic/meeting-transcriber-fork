@@ -52,7 +52,11 @@ struct LocalVQECanceller: EchoCancelling {
         return output
     }
 
-    private static func lastError(ctx: localvqe_ctx_t) -> String {
+    /// The library's own error string, guarded. The C header carries no
+    /// nullability annotations, so this imports as implicitly unwrapped and an
+    /// unguarded read would crash in the one place a second failure is least
+    /// welcome. Shared with the selftest probe rather than spelled twice.
+    static func lastError(ctx: localvqe_ctx_t) -> String {
         guard let message = localvqe_last_error(ctx) else { return "" }
         return String(cString: message)
     }
